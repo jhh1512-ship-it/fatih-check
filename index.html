@@ -176,7 +176,7 @@
       <div class="verse"><p id="verseText"></p><cite id="verseRef"></cite></div>
       <div class="noticeTitle" id="noticeTitle"></div>
       <ol class="notice" id="noticeList"></ol>
-      <button class="btn-next btn-full" id="startBtn" onclick="go(1)"></button>
+      <button class="btn-next btn-full" id="startBtn" onclick="begin()"></button>
     </section>
 
     <!-- 1. 인적사항 -->
@@ -187,16 +187,6 @@
       <select id="nameSel"></select>
       <input type="text" id="nameText" placeholder="이름 입력" maxlength="20" autocomplete="name" hidden>
       <p class="hint" id="nameHint"></p>
-      <div class="row">
-        <div>
-          <label class="field">지역<span class="req">*</span></label>
-          <select id="region"></select>
-        </div>
-        <div>
-          <label class="field">구역<span class="req">*</span></label>
-          <select id="zone"></select>
-        </div>
-      </div>
     </section>
 
     <!-- 2~4. 항목 묶음 -->
@@ -231,9 +221,18 @@
       <pre id="result" hidden></pre>
     </section>
 
+    <!-- 7. 하루 화면 (봇 버튼: ?k=개인코드&d=날짜) — 그날 것 1개만 -->
+    <section data-page="7" hidden>
+      <h2 id="dayTitle"></h2>
+      <p class="lead" id="dayLead"></p>
+      <div class="resume" id="dayPrev" hidden style="margin:16px 0 0"><p id="dayPrevText" style="margin:0"></p></div>
+      <div class="gBody" id="dayBody"></div>
+      <button class="btn-next btn-full" id="daySend" onclick="submitDay()">보내기</button>
+    </section>
+
     <div class="err" id="error"></div>
     <div class="nav" id="nav" hidden>
-      <button class="btn-prev" onclick="go(page - 1)">이전</button>
+      <button class="btn-prev" onclick="back()">이전</button>
       <button class="btn-next" id="nextBtn" onclick="next()">다음</button>
     </div>
     <p class="foot" id="foot" hidden>* 표시는 꼭 알려주셔야 하는 항목입니다</p>
@@ -251,8 +250,8 @@ const CONFIG = {
   submitUrl: "https://script.google.com/macros/s/AKfycbxoiYnc--r5ZSQHyawJVVxWHfeY29nW-jAMZcU9zr1kyQ_uK1T55GVHxGV1NC737zRv/exec",
 
   // ---------- 인적사항 ----------
-  regions: ["청장년지역"],   // 하나뿐이면 자동으로 골라져요
-  zones:   ["4구역"],        // 하나뿐이면 자동으로 골라져요
+  // 지역·구역은 화면에서 묻지 않아요. 서버가 '청장년지역 / 4구역'으로 자동으로 적어요.
+  // 봇이 보낸 버튼(링크 끝에 ?k=개인코드)으로 열면 이름도 묻지 않고 바로 예배부터 시작해요.
 
   // ---------- 화면 글자 ----------
   text: {
@@ -286,38 +285,70 @@ const CONFIG = {
   ],
 
   // ---------- 점검 항목 ----------
-  // required: true=항상 필수 / false=선택 / "lastWeek"=그 달 마지막 주에만 필수
+  // required: true=항상 필수 / false=선택 / "feeWeek"=첫째·셋째 주에만 묻고, 그때는 필수
   // skip: true 이면 '다음에 가겠습니다' 버튼이 생기고, 안 고르면 '미참석'으로 보내요
+  // absent: true 이면 버튼은 없지만, 한 주 화면에서 안 고르면 '미참석'으로 보내요
   // dow: 무슨 요일 일정인지 (0=주일, 1=월 … 5=금). 화면에 날짜를 붙이는 데 써요
+  // (월요일 전도단은 2026-12-09부터 묻지 않아요)
   checks: [
-    { key: "wed",   label: "삼일예배",      required: true, dow: 3,
-      options: ["1부 (12:00)", "2부 (19:30)", "3부 (20:00)", "그 외"], etc: ["인시센", "타지"] },
-    { key: "sun",   label: "주일예배",      required: true, dow: 0,
-      options: ["1부 (12:00)", "2부 (15:00)", "3부 (19:30)", "그 외"], etc: ["인시센", "타지"] },
     { key: "tue",   label: "화요신앙교육",  required: false, skip: true, dow: 2,
-      options: ["1부 (09:00)", "2부 (17:00)", "3부 (19:50)", "그 외"], etc: ["줌", "인시센"] },
-    { key: "mon",   label: "월요일 전도단", required: false, skip: true, dow: 1,
-      options: ["1부 (10:50)", "2부 (17:00)", "3부 (19:50)"] },
+      options: ["오전 (09:00)", "저녁 (19:50)", "줌참석 (21:30)"] },
+    { key: "wed",   label: "삼일예배",      required: true, dow: 3,
+      options: ["1부 (12:00)", "2부 (19:30)", "3부 (20:00)", "세류 (19:30)", "봉담 (19:30)", "타지예배"] },
+    { key: "thu",   label: "구역예배",      required: true, dow: 4,
+      options: ["참석", "미참석"] },
     { key: "fri",   label: "금요일 전도단", required: false, skip: true, dow: 5,
-      options: ["1부 (09:50)", "2부 (17:00)", "3부 (20:10)"] },
-    { key: "dues",  label: "장년회비",      required: "lastWeek", options: ["납부완료", "미완료"] },
-    { key: "tithe", label: "십일조",        required: "lastWeek", options: ["납부완료", "미완료"] },
+      options: ["오전 (10:50)", "저녁 (19:50)"] },
+    { key: "sun",   label: "주일예배",      required: true, dow: 0,
+      options: ["1부 (12:00)", "2부 (15:00)", "3부 (19:30)", "타지예배"] },
+    { key: "dues",  label: "장년회비",      required: "feeWeek", options: ["납부완료", "미완료"] },
+    { key: "tithe", label: "십일조",        required: "feeWeek", options: ["납부완료", "미완료"] },
   ],
 
-  // ---------- 단계 묶음 (2~4단계) ----------
+  // ---------- 단계 묶음 (한 주 전체 화면 2~4단계. 헌금은 첫째·셋째 주에만 나와요) ----------
   groups: [
     { name: "예배",      keys: ["wed", "sun"],
       title: "예배는 어떠셨어요?",
-      lead:  "다녀오신 시간을 골라주시면 됩니다." },
-    { name: "교육·모임", keys: ["mon", "tue", "fri"],
-      title: "이번 주 모임은 어떠셨나요?",
+      lead:  "드리신(드리실) 예배를 골라주시면 됩니다." },
+    { name: "교육·모임", keys: ["tue", "thu", "fri"],
+      title: "이번 주 교육·모임은요?",
       lead:  "못 가셨어도 괜찮습니다. 그럴 땐 '다음에 가겠습니다'를 눌러주시면 돼요." },
     { name: "헌금",      keys: ["dues", "tithe"],
-      title: "마지막으로 하나만요",
-      lead:  "해당되실 때만 골라주세요. 건너뛰셔도 괜찮습니다.",
-      titleLast: "이번 주는 {월}월 마지막 주입니다",
-      leadLast:  "회비와 십일조까지 함께 알려주시면 정리가 수월합니다. 감사합니다!" },
+      title: "이번 주는 {월}월 {n}째 주입니다",
+      lead:  "이번 달 장년회비·십일조를 냈는지 알려 주세요. 한 달에 두 번(첫째·셋째 주)만 여쭤봐요." },
   ],
+
+  // ---------- 하루 화면 (봇 버튼으로 열었을 때) ----------
+  day: {
+    // 오늘(또는 앞으로) 것: 미리 적기
+    // 질문 (2026-12-09 정물개 님 확정: 추천 ⭐ 질문). 텔레그램 아침 메시지(Code.gs ASK)와 같은 문장이에요.
+    ask: {
+      tue: "어느 시간에 들으실 예정인가요?",
+      wed: "어느 예배에 참석하실 예정인가요?",
+      thu: "참석하실 수 있으세요?",
+      fri: "어느 시간에 함께하실 예정인가요?",
+      sun: "어느 예배에 참석하실 예정인가요?",
+    },
+    leadToday: "계획이 바뀌면 같은 버튼으로 다시 고치시면 돼요.",
+    // 지난 날 것('놓친 날 적기' 버튼): 같은 질문의 지난 말
+    askPast: {
+      tue: "어느 시간에 들으셨나요?",
+      wed: "어느 예배에 참석하셨나요?",
+      thu: "참석하셨나요?",
+      fri: "어느 시간에 함께하셨나요?",
+      sun: "어느 예배에 참석하셨나요?",
+    },
+    leadPast: "다녀오신 것을 골라 주세요.",
+    feeAsk: "이번 달({월}월) {항목}는 내셨나요?",
+    feeHint1: "아직이면 '미완료'를 누르시면 돼요. 셋째 주일에 한 번 더 여쭤볼게요.",
+    feeHint3: "",
+    feeAllPaid: "이번 달 장년회비·십일조는 이미 알려 주셨어요. 감사합니다 🙏",
+    prev: "이미 '{값}'(으)로 적어 주셨어요. 바꾸실 때만 다시 골라 주세요.",
+    doneTitle: "안부 <em>잘 받았어요!</em>",
+    doneToday: "오늘도 그 자리에서 뵙겠습니다 🙏<br>계획이 바뀌면 같은 버튼으로 다시 고쳐 주세요.",
+    donePast: "알려 주셔서 감사합니다!<br>오늘도 좋은 하루 보내세요 🙂",
+    doneAbsent: "괜찮아요, 다음에 함께해요 🙂<br>알려 주셔서 감사합니다!",
+  },
 
   // ---------- 완료 화면 (모임 참석 수에 따라 달라져요) ----------
   done: [
@@ -331,8 +362,6 @@ const CONFIG = {
 
   errors: {
     name:   "이름만 골라주시면 됩니다 🙂",
-    region: "지역도 하나 골라주세요",
-    zone:   "구역도 하나 골라주세요",
     pick:   "{항목}은(는) 꼭 알려주셔야 해요",
     etc:    "{항목}의 '그 외'가 어떤 경우인지 골라주세요",
     send:   "전송이 안 됐어요. 인터넷 확인하시고 한 번만 더 눌러주세요 (중복 저장은 안 되니 안심하셔도 됩니다)",
@@ -352,6 +381,20 @@ let page = 0;
 const params = new URLSearchParams(location.search);
 const LAST_PAGE = 5;
 const DONE_PAGE = 6;
+const KEY = (params.get("k") || "").trim();   // 봇 버튼에 붙어 오는 개인코드
+let FIRST_PAGE = 1;                            // 개인코드가 맞으면 2 (이름 단계 건너뛰기)
+const DAY_PAGE = 7;
+
+// ===== 하루 화면: 링크 끝 &d=2026-12-09 → 그날 것 1개만 묻기 =====
+const DAY_ITEM = { 2: "tue", 3: "wed", 4: "thu", 5: "fri", 0: "sun" };   // 요일(0=주일) → 묻는 것
+const DAY_STR = (params.get("d") || "").trim();
+const DAY = (() => {
+  const m = DAY_STR.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const x = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return x.getMonth() === Number(m[2]) - 1 && DAY_ITEM[x.getDay()] ? x : null;
+})();
+const DAY_MODE = !!DAY;
 
 // ===== 이번 주 (월요일 ~ 주일, 주일 밤 12시에 다음 주로. 달이 바뀌면 무조건 새로 시작) =====
 // 주차 = 월요일 시작 달력에서 그 달의 몇 번째 줄인지. 서버도 똑같이 계산합니다.
@@ -367,22 +410,16 @@ function weekOf(d) {
   const end   = sun.getMonth() === m ? sun : lastDay;
   return { mon, start, end, year: y, month: m, no: Math.ceil((d.getDate() + offset) / 7) };
 }
-// 회비·십일조 필수 주 = 그 달 마지막 주일이 든 주(월~주일) + 그 뒤 남은 날
-//  예) 11월: 마지막 주일 11/29 → 11/23(월) ~ 11/30(월)
-function isLastWeekOfMonth(d) {
-  d = d || new Date();
-  const y = d.getFullYear(), m = d.getMonth();
-  const lastDay = new Date(y, m + 1, 0);
-  const lastSunday = lastDay.getDate() - lastDay.getDay();   // 그 달 마지막 주일의 날짜
-  return d.getDate() >= lastSunday - 6;
-}
-const WEEK = weekOf(new Date());
+// 회비·십일조를 묻는 주 = 첫째·셋째 주 (하루 화면에서는 그 주의 주일에만). 서버도 똑같이 계산합니다.
+const FEE_WEEKS = [1, 3];
+const WEEK = weekOf(DAY || new Date());   // 하루 화면이면 그 날짜의 주
 const THIS_MONTH = WEEK.month;   // 0 = 1월
 const WEEK_KEY = `${WEEK.year}-${WEEK.month + 1}-${WEEK.no}`;
-// 링크 끝에 ?fee=1 이면 강제로 필수, ?fee=0 이면 강제로 선택
+// 링크 끝에 ?fee=1 이면 강제로 묻기, ?fee=0 이면 강제로 안 묻기 (한 주 화면 시험용)
 const FEE_WEEK = params.get("fee") === "1" ? true
                : params.get("fee") === "0" ? false
-               : isLastWeekOfMonth();
+               : FEE_WEEKS.indexOf(WEEK.no) !== -1;
+const FEE_DAY = DAY_MODE && DAY.getDay() === 0 && FEE_WEEKS.indexOf(WEEK.no) !== -1;
 const VERSE = CONFIG.verses[THIS_MONTH] || CONFIG.verses[0];
 
 const conf = key => CONFIG.checks.find(c => c.key === key);
@@ -402,8 +439,10 @@ function inMonth(c) {
 }
 function isRequired(c) {
   if (!inMonth(c)) return false;
-  return c.required === true || (c.required === "lastWeek" && FEE_WEEK);
+  return c.required === true || (c.required === "feeWeek" && (DAY_MODE ? FEE_DAY : FEE_WEEK));
 }
+// 한 주 화면에 나오는 항목 (첫째·셋째 주가 아니면 회비·십일조 빼기)
+const weekChecks = () => CONFIG.checks.filter(c => c.required !== "feeWeek" || FEE_WEEK);
 
 // ===== 시작 화면 채우기 =====
 $("brandText").textContent = T.brand;
@@ -425,18 +464,52 @@ $("noticeTitle").textContent = T.noticeTitle;
 $("noticeList").innerHTML = T.notices.map(n => `<li>${n}</li>`).join("");
 $("startBtn").textContent = T.startBtn;
 
-// ===== 지역·구역 (하나뿐이면 자동 선택) =====
-function fillSelect(el, items) {
-  el.innerHTML = '<option value="">선택</option>' + items.map(v => `<option>${v}</option>`).join("");
-  if (items.length === 1) { el.value = items[0]; el.disabled = true; }
-}
-fillSelect($("region"), CONFIG.regions);
-fillSelect($("zone"),   CONFIG.zones);
-
 // ===== 이름: 시트 '명단' 탭에서 가려진 이름을 받아와요 =====
 // 못 받아오면 직접 입력 칸으로 바뀝니다 (안전망)
-let NAME_MODE = "loading";   // "list" | "text"
+let NAME_MODE = "loading";   // "key" | "list" | "text"
 let pendingName = null;
+let ME = "";                 // 개인코드로 확인한 가림 이름 (예: 홍○동)
+let ME_INFO = {};            // 서버가 알려 준 { paid: 이번 달 낸 것, prev: 그 주에 이미 적은 것 }
+
+// 봇 버튼으로 열었을 때: 개인코드가 누구 것인지 서버에 물어봐요. 안 되면 이름 고르기로 돌아가요.
+async function loadMe() {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const res = await fetch(CONFIG.submitUrl + "?action=me&k=" + encodeURIComponent(KEY) +
+                            (DAY_MODE ? "&d=" + DAY_STR : ""), { signal: ctrl.signal });
+    clearTimeout(timer);
+    const out = await res.json();
+    if (!out.ok || !out.label) throw new Error("no match");
+    ME = out.label;
+    ME_INFO = { paid: out.paid || {}, prev: out.prev || {} };
+    NAME_MODE = "key";
+    FIRST_PAGE = 2;
+    $("introLead").textContent = `${ME} 집사님, ` + T.introLead;
+  } catch (e) {
+    await loadNames();
+    $("nameHint").textContent = "링크를 확인하지 못해서 이름을 한 번만 골라주세요. " + $("nameHint").textContent;
+  }
+}
+const READY = KEY && CONFIG.submitUrl ? loadMe() : null;
+
+// '안부 전하러 가기' · '이어서 하기' 버튼
+async function begin() {
+  if (NAME_MODE === "loading" && READY) {
+    const b = $("startBtn");
+    b.disabled = true; b.textContent = "잠시만요...";
+    await READY;
+    b.disabled = false; b.textContent = T.startBtn;
+  }
+  go(FIRST_PAGE);
+}
+// 한 주 화면의 순서 (첫째·셋째 주가 아니면 4번 '헌금'을 건너뛰어요)
+const pages = () => [1, 2, 3, 4, 5].filter(n => n >= FIRST_PAGE && (n !== 4 || FEE_WEEK));
+function back() {
+  if (DAY_MODE) return;
+  const list = pages(), i = list.indexOf(page);
+  go(i <= 0 ? 0 : list[i - 1]);
+}
 async function loadNames() {
   const sel = $("nameSel"), inp = $("nameText");
   sel.hidden = false; inp.hidden = true;
@@ -463,10 +536,11 @@ async function loadNames() {
   if (pendingName !== null) { const v = pendingName; pendingName = null; applyName(v); }
 }
 function currentName() {
+  if (NAME_MODE === "key") return ME;
   return NAME_MODE === "list" ? $("nameSel").value : NAME_MODE === "text" ? $("nameText").value.trim() : (pendingName || "");
 }
 function applyName(v) {
-  if (!v) return;
+  if (!v || NAME_MODE === "key") return;
   if (NAME_MODE === "list") {
     if ([...$("nameSel").options].some(o => o.value === v)) $("nameSel").value = v;
   } else if (NAME_MODE === "text") {
@@ -497,7 +571,7 @@ function itemHtml(c) {
       tag = `<span class="tag">예정</span>`;
     }
   }
-  if (c.required === "lastWeek" && must) hint = `<p class="hint">이번 주는 ${THIS_MONTH + 1}월 마지막 주라 꼭 알려주셔야 해요.</p>`;
+  if (c.required === "feeWeek" && must) hint = `<p class="hint">${THIS_MONTH + 1}월(이번 달) 것을 냈는지 골라 주세요.</p>`;
   const opts = c.skip ? c.options.concat([SKIP_LABEL]) : c.options;
   return `<div class="item">
     <div class="itemHead">${c.label}${date}${badge}${tag}</div>${hint}
@@ -505,11 +579,11 @@ function itemHtml(c) {
     ${c.etc ? `<div class="etc" id="etc-${c.key}" hidden><small>어떤 경우인가요?</small>${chipGroup(c.key + "Etc", c.etc)}</div>` : ""}
   </div>`;
 }
-CONFIG.groups.forEach((g, i) => {
+if (!DAY_MODE) CONFIG.groups.forEach((g, i) => {   // 하루 화면에서는 만들지 않아요 (같은 버튼이 두 벌 생기지 않게)
   const sec = document.querySelector(`section[data-page="${i + 2}"]`);
-  const last = FEE_WEEK && g.titleLast;
-  sec.querySelector(".gTitle").textContent = last ? g.titleLast.replace("{월}", THIS_MONTH + 1) : g.title;
-  sec.querySelector(".gLead").textContent  = last ? g.leadLast : g.lead;
+  sec.querySelector(".gTitle").textContent = g.title.replace("{월}", THIS_MONTH + 1)
+                                                    .replace("{n}", ["", "첫", "둘", "셋", "넷", "다섯", "여섯"][WEEK.no]);
+  sec.querySelector(".gLead").textContent  = g.lead;
   sec.querySelector(".gBody").innerHTML    = g.keys.map(k => itemHtml(conf(k))).join("");
 });
 
@@ -559,7 +633,7 @@ function cleanOldWeeks() {
   } catch (e) {}
 }
 function saveDraft() {
-  if (page >= DONE_PAGE) return;
+  if (page >= DONE_PAGE || DAY_MODE) return;   // 하루 화면은 한 번에 끝나서 임시저장하지 않아요
   const a = Object.assign({}, answers);
   delete a.region; delete a.zone;
   store(DRAFT_KEY, { answers: a, name: currentName(), t: Date.now() });
@@ -580,14 +654,14 @@ function showResume() {
     $("resumeText").innerHTML = `<b>${dayText(draft.t)}</b>에 쓰다 만 내용이 있어요. 이어서 하시겠어요?`;
     $("resumeYes").textContent = "이어서 하기";
     $("resumeNo").textContent = "새로 쓰기";
-    $("resumeYes").onclick = () => { restore(draft); go(1); };
+    $("resumeYes").onclick = () => { restore(draft); begin(); };
     $("resumeNo").onclick  = () => { store(DRAFT_KEY, null); box.hidden = true; };
     box.hidden = false;
   } else if (sent) {
     $("resumeText").innerHTML = `<b>${dayText(sent.t)}</b>에 이번 주 안부를 보내셨어요.<br>그때 내용을 불러와서 빠진 것만 더 고르시면 됩니다.`;
     $("resumeYes").textContent = "불러와서 고치기";
     $("resumeNo").textContent = "처음부터";
-    $("resumeYes").onclick = () => { restore(sent); go(1); };
+    $("resumeYes").onclick = () => { restore(sent); begin(); };
     $("resumeNo").onclick  = () => { box.hidden = true; };
     box.hidden = false;
   }
@@ -599,14 +673,17 @@ function go(n) {
   page = n;
   document.querySelectorAll("section[data-page]").forEach(s => s.hidden = Number(s.dataset.page) !== n);
   const inForm = n >= 1 && n <= LAST_PAGE;
-  $("progress").hidden = !inForm;
+  $("progress").hidden = !inForm || DAY_MODE;
   $("nav").hidden = !inForm;
+  $("nav").querySelector(".btn-prev").hidden = DAY_MODE;
+  $("nav").style.gridTemplateColumns = DAY_MODE ? "1fr" : "";
   $("foot").hidden = !(n >= 1 && n <= 4);
-  $("weekTip").hidden = n !== 0;
-  if (inForm) {
+  $("weekTip").hidden = n !== 0 || DAY_MODE;
+  if (inForm && !DAY_MODE) {
     const names = ["인적사항", ...CONFIG.groups.map(g => g.name), "최종확인"];
-    $("fill").style.width = (n / LAST_PAGE * 100) + "%";
-    $("pStep").textContent = n + " / " + LAST_PAGE;
+    const list = pages(), total = list.length, at = list.indexOf(n) + 1;
+    $("fill").style.width = (at / total * 100) + "%";
+    $("pStep").textContent = at + " / " + total;
     $("pName").textContent = names[n - 1];
   }
   const btn = $("nextBtn");
@@ -622,12 +699,9 @@ function showError(msg) { $("error").textContent = msg; }
 function next() {
   const E = CONFIG.errors;
   if (page === 1) {
-    answers.name   = currentName();
-    answers.region = $("region").value;
-    answers.zone   = $("zone").value;
-    if (!answers.name)   return showError(E.name);
-    if (!answers.region) return showError(E.region);
-    if (!answers.zone)   return showError(E.zone);
+    answers.name = currentName();
+    if (!answers.name) return showError(E.name);
+    if (DAY_MODE) return go(DAY_PAGE);
   }
   if (page >= 2 && page <= 4) {
     for (const key of CONFIG.groups[page - 2].keys) {
@@ -638,20 +712,21 @@ function next() {
     }
   }
   if (page === LAST_PAGE) return submit();
-  go(page + 1);
+  const list = pages();
+  go(list[list.indexOf(page) + 1]);
 }
 
 // ===== 보낼 값 만들기 =====
 function valueOf(c) {
   const v = answers[c.key];
-  if (!v) return !inMonth(c) ? NA : c.skip ? ABSENT : "";   // 이번 주차에 없는 요일이면 '해당없음'
+  if (!v) return !inMonth(c) ? NA : (c.skip || c.absent) ? ABSENT : "";   // 이번 주차에 없는 요일이면 '해당없음'
   if (v === SKIP_LABEL) return ABSENT;
   return v === "그 외" ? `그 외 (${answers[c.key + "Etc"]})` : v;
 }
 
 function drawSummary(table) {
-  const rows = [["이름", answers.name], ["지역", answers.region], ["구역", answers.zone],
-                ...CONFIG.checks.map(c => [c.label, valueOf(c)])];
+  const rows = [["이름", NAME_MODE === "key" ? ME : answers.name],
+                ...weekChecks().map(c => [c.label, valueOf(c)])];
   table.innerHTML = rows.map(([k, v]) => {
     const dim = !v || v === ABSENT || v === NA;
     return `<tr><th>${k}</th><td class="${dim ? "none" : ""}">${v ? escapeHtml(v) : "미입력"}</td></tr>`;
@@ -673,7 +748,7 @@ let submitting = false;
 
 // 이번 주차에 있는 모임 중 몇 군데 참석했는지로 완료 문구를 고릅니다
 function doneIndex() {
-  const meet = ["mon", "tue", "fri"].map(conf).filter(inMonth);
+  const meet = ["tue", "thu", "fri"].map(conf).filter(inMonth);
   const went = meet.filter(c => valueOf(c) !== ABSENT).length;
   return went === meet.length ? 0 : went >= 1 ? 1 : 2;
 }
@@ -708,9 +783,11 @@ function showDone(out, data) {
 // ===== 보내기 =====
 async function submit() {
   if (submitting) return;
-  const data = { region: answers.region, zone: answers.zone };
-  if (NAME_MODE === "list") data.nameLabel = answers.name; else data.name = answers.name;
-  CONFIG.checks.forEach(c => data[c.key] = valueOf(c));
+  const data = {};   // 지역·구역은 서버가 자동으로 채워요
+  if (NAME_MODE === "key") data.key = KEY;
+  else if (NAME_MODE === "list") data.nameLabel = answers.name;
+  else data.name = answers.name;
+  weekChecks().forEach(c => data[c.key] = valueOf(c));
 
   if (!CONFIG.submitUrl) return showDone(null, data);
 
@@ -719,13 +796,7 @@ async function submit() {
   btn.disabled = true;
   btn.textContent = "보내는 중...";
   try {
-    const res = await fetch(CONFIG.submitUrl, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ id: submissionId, ...data }),
-    });
-    const out = await res.json();
-    if (!out.ok) throw new Error(out.error || "서버 오류");
+    const out = await post(data);
     // 다음에 다시 열면 이 내용을 불러올 수 있게 이 휴대폰에 기억해 둬요
     const a = Object.assign({}, answers); delete a.region; delete a.zone;
     store(SENT_KEY, { answers: a, name: answers.name, t: Date.now() });
@@ -739,10 +810,145 @@ async function submit() {
   }
 }
 
+async function post(data) {
+  const res = await fetch(CONFIG.submitUrl, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ id: submissionId, ...data }),
+  });
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error || "서버 오류");
+  return out;
+}
+function sendError(err) {
+  const m = err && err.message ? err.message : "";
+  showError(/명단|링크|날짜|적을 수/.test(m) ? m : CONFIG.errors.send);
+}
+
+// =========================================================
+// 하루 화면 (봇 버튼으로 열었을 때: 그날 것 1개 + 첫째·셋째 주일엔 회비·십일조)
+// =========================================================
+const D = CONFIG.day;
+const isPast = () => DAY < TODAY;
+const isToday = () => DAY.getTime() === TODAY.getTime();
+let DAY_KEYS = [];   // 이 화면에서 묻는 항목
+
+function dayKeys() {
+  const item = DAY_ITEM[DAY.getDay()];
+  const paid = ME_INFO.paid || {};
+  const fee = FEE_DAY ? ["dues", "tithe"].filter(k => !paid[k]) : [];
+  return [item].concat(fee);
+}
+// 시트에 적힌 값 → 화면 버튼 (예: "그 외 (줌)" → "그 외" + "줌", "미참석" → "다음에 가겠습니다")
+function preselect(key, v) {
+  const c = conf(key);
+  if (!v || !c) return;
+  const etc = v.match(/^그 외 \((.+)\)$/);
+  let main = v;
+  if (etc && c.etc && c.etc.indexOf(etc[1]) !== -1) main = "그 외";
+  else if (v === ABSENT && c.skip) main = SKIP_LABEL;
+  const opts = c.skip ? c.options.concat([SKIP_LABEL]) : c.options;
+  if (opts.indexOf(main) === -1) return;
+  answers[key] = main; markChip(key, main);
+  if (main === "그 외") { answers[key + "Etc"] = etc[1]; markChip(key + "Etc", etc[1]); }
+}
+function buildDay() {
+  DAY_KEYS = dayKeys();
+  const item = DAY_KEYS[0], c = conf(item);
+  const when = isToday() ? "오늘" : dd(DAY);
+  $("dayTitle").innerHTML = `${when} ${c.label},<br>${isPast() ? D.askPast[item] : D.ask[item]}`;
+  $("dayLead").textContent = isPast() ? D.leadPast : D.leadToday;
+  const opts = c.skip ? c.options.concat([SKIP_LABEL]) : c.options;
+  let html = `<div class="item"><div class="itemHead">${c.label}<span class="date">· ${dd(DAY)}</span><span class="req">*</span></div>
+    ${chipGroup(item, opts, true)}
+    ${c.etc ? `<div class="etc" id="etc-${item}" hidden><small>어떤 경우인가요?</small>${chipGroup(item + "Etc", c.etc)}</div>` : ""}</div>`;
+  if (FEE_DAY) {
+    const fee = DAY_KEYS.slice(1);
+    if (!fee.length) {
+      html += `<div class="item"><p class="hint" style="margin:0">${D.feeAllPaid}</p></div>`;
+    } else {
+      fee.forEach(k => {
+        const hint = WEEK.no === 1 ? D.feeHint1 : D.feeHint3;
+        html += `<div class="item"><div class="itemHead">${D.feeAsk.replace("{월}", THIS_MONTH + 1).replace("{항목}", conf(k).label)}<span class="req">*</span></div>
+          ${hint ? `<p class="hint">${hint}</p>` : ""}${chipGroup(k, conf(k).options)}</div>`;
+      });
+    }
+  }
+  $("dayBody").innerHTML = html;
+  const prev = (ME_INFO.prev || {})[item];
+  if (prev) {
+    $("dayPrevText").textContent = D.prev.replace("{값}", prev);
+    $("dayPrev").hidden = false;
+  }
+  DAY_KEYS.forEach(k => preselect(k, (ME_INFO.prev || {})[k]));
+  $("weekBadge").innerHTML = `📅 ${dd(DAY)} · ${THIS_MONTH + 1}월 ${WEEK.no}주차<small id="weekTip" hidden></small>`;
+}
+function drawDaySummary(table) {
+  table.innerHTML = DAY_KEYS.map(k => {
+    const v = valueOf(conf(k));
+    const label = (k === "dues" || k === "tithe" ? `${THIS_MONTH + 1}월 ` : "") + conf(k).label;
+    return `<tr><th>${label}</th><td class="${v === ABSENT ? "none" : ""}">${escapeHtml(v)}</td></tr>`;
+  }).join("");
+}
+async function submitDay() {
+  if (submitting) return;
+  const E = CONFIG.errors;
+  for (const k of DAY_KEYS) {
+    const c = conf(k);
+    if (!answers[k]) return showError(E.pick.replace("{항목}", c.label));
+    if (c.etc && answers[k] === "그 외" && !answers[k + "Etc"]) return showError(E.etc.replace("{항목}", c.label));
+  }
+  const data = { date: DAY_STR };
+  if (NAME_MODE === "key") data.key = KEY;
+  else if (NAME_MODE === "list") data.nameLabel = answers.name;
+  else data.name = answers.name;
+  DAY_KEYS.forEach(k => data[k] = valueOf(conf(k)));
+  if (!CONFIG.submitUrl) return showDone(null, data);
+
+  submitting = true;
+  const btn = $("daySend");
+  btn.disabled = true; btn.textContent = "보내는 중...";
+  try {
+    const out = await post(data);
+    go(DONE_PAGE);
+    $("progress").hidden = true; $("nav").hidden = true;
+    const absent = data[DAY_KEYS[0]] === ABSENT;
+    $("doneEmoji").textContent = absent ? "🙂" : "🌿";
+    $("doneTitle").innerHTML = D.doneTitle;
+    $("doneBody").innerHTML = absent ? D.doneAbsent : isPast() ? D.donePast : D.doneToday;
+    if (out.updated) { $("doneUpdated").textContent = "✍️ 최신 내용으로 바꿨어요"; $("doneUpdated").hidden = false; }
+    $("doneVerseText").textContent = "“" + VERSE.t + "”";
+    $("doneVerseRef").textContent  = VERSE.r;
+    $("doneVerse").hidden = false;
+    drawDaySummary($("doneTable"));
+    $("doneMine").hidden = false;
+    $("doneMine").open = true;
+    document.querySelector("#doneMine + .note").textContent = "바뀌면 같은 버튼으로 다시 보내 주세요. 최신 내용으로 바뀝니다.";
+  } catch (err) {
+    submitting = false;
+    btn.disabled = false; btn.textContent = "보내기";
+    sendError(err);
+  }
+}
+
 // ===== 시작 =====
-cleanOldWeeks();
-showResume();
-loadNames();
+if (DAY_MODE) {
+  // 시작 화면 대신 '준비 중'을 잠깐 보여 주고, 바로 하루 화면으로 가요
+  $("introTitle").innerHTML = "잠시만요...";
+  $("introLead").textContent = "화면을 준비하고 있어요.";
+  document.querySelector("section[data-page='0'] .verse").hidden = true;
+  $("noticeTitle").hidden = true; $("noticeList").hidden = true; $("startBtn").hidden = true;
+  $("weekBadge").innerHTML = `📅 ${dd(DAY)}<small id="weekTip" hidden></small>`;
+  (async () => {
+    if (READY) await READY; else await loadNames();
+    buildDay();
+    go(NAME_MODE === "key" ? DAY_PAGE : 1);
+  })();
+} else {
+  cleanOldWeeks();
+  showResume();
+  if (!READY) loadNames();
+}
 </script>
 </body>
 </html>
