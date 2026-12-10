@@ -319,6 +319,14 @@ const CONFIG = {
   ],
 
   // ---------- 하루 화면 (봇 버튼으로 열었을 때) ----------
+  // 한 주 전체 화면(예전 ?v=3 링크)은 2026-12-10부터 닫았어요. 날짜가 붙은 봇 버튼만 열려요.
+  closed: {
+    title: "이 주소는<br>이제 쓰지 않아요 🙏",
+    lead: "신앙 안부는 이제 <b>텔레그램 봇</b>으로 드려요.<br>화·수·목·금·주일 아침 9시에<br>봇이 보내는 버튼을 눌러 주세요.",
+    tip: "아직 봇에서 '시작'을 안 누르셨다면<br>아래 버튼을 눌러 시작해 주세요.",
+    button: "텔레그램 봇 열기",
+    bot: "https://t.me/anbu4_bot",
+  },
   day: {
     // 오늘(또는 앞으로) 것: 미리 적기
     // 질문 (2026-12-09 정물개 님 확정: 추천 ⭐ 질문). 텔레그램 아침 메시지(Code.gs ASK)와 같은 문장이에요.
@@ -945,9 +953,18 @@ if (DAY_MODE) {
     go(NAME_MODE === "key" ? DAY_PAGE : 1);
   })();
 } else {
+  // 닫힌 화면: 입력 없이 봇 안내만 보여 줘요 (휴대폰에 남은 쓰다 만 내용도 지워요)
   cleanOldWeeks();
-  showResume();
-  if (!READY) loadNames();
+  store(DRAFT_KEY, null);
+  const C = CONFIG.closed;
+  $("weekBadge").innerHTML = "🌿 신앙 안부는 텔레그램 봇으로";
+  $("introTitle").innerHTML = C.title;
+  $("introLead").innerHTML = C.lead;
+  document.querySelector("section[data-page='0'] .verse").hidden = true;
+  $("noticeTitle").innerHTML = C.tip;
+  $("noticeList").hidden = true;
+  $("startBtn").textContent = C.button;
+  $("startBtn").onclick = () => { location.href = C.bot; };
 }
 </script>
 </body>
